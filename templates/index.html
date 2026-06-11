@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>NEXUS — AI Terminal</title>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@700;900&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg:       #04080f;
+      --surface:  #080e1a;
+      --cyan:     #00f0ff;
+      --green:    #00ff9f;
+      --purple:   #7b2fff;
+      --red:      #ff2d55;
+      --text:     #a8d8ea;
+      --dim:      #3a5a6a;
+      --border:   rgba(0,240,255,0.18);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      font-family: 'Share Tech Mono', monospace;
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    /* ── BACKGROUND ── */
+    #bg-canvas {
+      position: fixed; inset: 0; z-index: 0;
+      pointer-events: none;
+    }
+
+    /* scanlines */
+    body::after {
+      content: '';
+      position: fixed; inset: 0; z-index: 1; pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px,
+        transparent 3px,
+        rgba(0,0,0,0.07) 3px,
+        rgba(0,0,0,0.07) 4px
+      );
+    }
+
+    /* ── LAYOUT ── */
+    #app {
+      position: relative; z-index: 2;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    #chat-window {
+      width: 100%;
+      max-width: 740px;
+      height: min(88vh, 740px);
+      display: flex;
+      flex-direction: column;
+      background: rgba(8,14,26,0.92);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      backdrop-filter: blur(12px);
+      box-shadow:
+        0 0 0 1px rgba(0,240,255,0.06),
+        0 0 40px rgba(0,240,255,0.07),
+        0 0 80px rgba(123,47,255,0.05),
+        inset 0 0 60px rgba(0,240,255,0.02);
+      animation: windowAppear 0.6s cubic-bezier(0.16,1,0.3,1) forwards;
+    }
+
+    @keyframes windowAppear {
+      from { opacity:0; transform: scale(0.96) translateY(16px); }
+      to   { opacity:1; transform: scale(1)    translateY(0); }
+    }
+
+    /* ── HEADER ── */
+    #header {
+      flex-shrink: 0;
+      padding: 14px 22px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, rgba(0,240,255,0.05) 0%, transparent 100%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    #header-left { display: flex; align-items: center; gap: 14px; }
+
+    #logo-hex {
+      width: 44px; height: 44px;
+      border: 1px solid rgba(0,240,255,0.35);
+      border-radius: 10px;
+      background: linear-gradient(135deg, rgba(0,240,255,0.08), rgba(123,47,255,0.12));
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px; color: var(--cyan);
+      animation: hexPulse 3s ease-in-out infinite;
+    }
+    @keyframes hexPulse {
+      0%,100% { box-shadow: 0 0 8px rgba(0,240,255,0.2); }
+      50%      { box-shadow: 0 0 22px rgba(0,240,255,0.45); }
+    }
+
+    #title {
+      font-family: 'Orbitron', monospace;
+      font-size: 1.15rem;
+      font-weight: 900;
+      color: var(--cyan);
+      letter-spacing: 0.18em;
+      animation: glitch 5s infinite;
+    }
+    @keyframes glitch {
+      0%,92%,100% { text-shadow: none; filter: none; }
+      93%  { text-shadow: 2px 0 var(--red), -2px 0 var(--cyan); filter: brightness(1.3); }
+      95%  { text-shadow: -2px 0 var(--red),  2px 0 var(--cyan); }
+      97%  { text-shadow: none; filter: none; }
+      98%  { text-shadow: 1px 0 var(--purple); }
+    }
+
+    #subtitle {
+      font-size: 0.65rem;
+      color: rgba(0,240,255,0.45);
+      letter-spacing: 0.12em;
+      margin-top: 2px;
+    }
+
+    #status-bar { display: flex; align-items: center; gap: 8px; }
+    #status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+      animation: blink 2.5s ease-in-out infinite;
+    }
+    @keyframes blink {
+      0%,100% { opacity:1; } 50% { opacity:0.4; }
+    }
+    #status-label { font-size: 0.65rem; color: rgba(0,255,159,0.6); letter-spacing: 0.1em; }
+
+    /* corner decorations */
+    #header::before, #header::after {
+      content: '';
+      position: absolute;
+      width: 12px; height: 12px;
+      border-color: var(--cyan);
+      border-style: solid;
+      opacity: 0.4;
+    }
+    #header { position: relative; }
+    #header::before { top: 8px; left: 8px; border-width: 1px 0 0 1px; border-radius: 2px 0 0 0; }
+    #header::after  { top: 8px; right: 8px; border-width: 1px 1px 0 0; border-radius: 0 2px 0 0; }
+
+    /* ── MESSAGES ── */
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 22px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      scroll-behavior: smooth;
+    }
+
+    #messages::-webkit-scrollbar { width: 3px; }
+    #messages::-webkit-scrollbar-track { background: transparent; }
+    #messages::-webkit-scrollbar-thumb { background: rgba(0,240,255,0.2); border-radius: 2px; }
+
+    .msg-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 18px;
+      animation: msgIn 0.3s ease forwards;
+      opacity: 0;
+    }
+    @keyframes msgIn {
+      from { opacity:0; transform: translateY(10px); }
+      to   { opacity:1; transform: translateY(0); }
+    }
+
+    .msg-row.user  { flex-direction: row-reverse; }
+
+    .avatar {
+      width: 34px; height: 34px; flex-shrink: 0;
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px;
+      border: 1px solid;
+    }
+    .avatar.bot {
+      background: rgba(0,240,255,0.06);
+      border-color: rgba(0,240,255,0.25);
+      color: var(--cyan);
+    }
+    .avatar.user {
+      background: rgba(123,47,255,0.1);
+      border-color: rgba(123,47,255,0.35);
+      color: #9b6fff;
+      font-size: 9px;
+      letter-spacing: 0.05em;
+    }
+
+    .bubble {
+      max-width: 72%;
+      padding: 11px 15px;
+      border-radius: 14px;
+      font-size: 0.85rem;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .bubble.bot {
+      background: rgba(0,240,255,0.04);
+      border: 1px solid rgba(0,240,255,0.15);
+      border-radius: 4px 14px 14px 14px;
+      color: #b8e8f8;
+    }
+    .bubble.user {
+      background: linear-gradient(135deg, #5a1ecc, #3a0099);
+      border: 1px solid rgba(123,47,255,0.5);
+      border-radius: 14px 4px 14px 14px;
+      color: #e0d0ff;
+      box-shadow: 0 0 18px rgba(123,47,255,0.2);
+    }
+
+    /* ── TYPING ── */
+    #typing-row { display: none; }
+    #typing-row.visible { display: flex; }
+
+    .typing-dots { display: flex; gap: 5px; align-items: center; padding: 4px 2px; }
+    .typing-dots span {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--cyan);
+      animation: dotBounce 1.2s ease-in-out infinite;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes dotBounce {
+      0%,100% { opacity:0.2; transform: scale(0.7); }
+      50%      { opacity:1;   transform: scale(1); }
+    }
+
+    /* ── INPUT AREA ── */
+    #input-area {
+      flex-shrink: 0;
+      padding: 14px 18px;
+      border-top: 1px solid var(--border);
+      background: rgba(0,240,255,0.02);
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+
+    #input-wrap {
+      flex: 1;
+      border: 1px solid rgba(0,240,255,0.18);
+      border-radius: 10px;
+      background: rgba(0,240,255,0.03);
+      padding: 10px 14px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    #input-wrap:focus-within {
+      border-color: rgba(0,240,255,0.45);
+      box-shadow: 0 0 12px rgba(0,240,255,0.08);
+    }
+
+    #user-input {
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #c8eeff;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 0.87rem;
+      line-height: 1.5;
+      caret-color: var(--cyan);
+      resize: none;
+      overflow: hidden;
+      min-height: 22px;
+      max-height: 120px;
+    }
+    #user-input::placeholder { color: var(--dim); }
+
+    #send-btn {
+      width: 44px; height: 44px; flex-shrink: 0;
+      border-radius: 10px;
+      border: 1px solid rgba(0,240,255,0.25);
+      background: rgba(0,240,255,0.06);
+      color: var(--cyan);
+      font-size: 17px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.18s;
+    }
+    #send-btn:hover:not(:disabled) {
+      background: rgba(0,240,255,0.14);
+      border-color: rgba(0,240,255,0.55);
+      box-shadow: 0 0 14px rgba(0,240,255,0.18);
+    }
+    #send-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+    /* ── FOOTER ── */
+    #footer {
+      padding: 5px 0 10px;
+      text-align: center;
+      font-size: 0.58rem;
+      color: rgba(255,255,255,0.1);
+      letter-spacing: 0.1em;
+    }
+
+    /* ── HUD lines ── */
+    .hud-line {
+      position: absolute;
+      background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+      opacity: 0.08;
+      height: 1px;
+      width: 100%;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+
+<div id="app">
+  <div id="chat-window">
+
+    <div id="header">
+      <div id="header-left">
+        <div id="logo-hex">⬡</div>
+        <div>
+          <div id="title">NEXUS</div>
+          <div id="subtitle">NEURAL EXECUTION UNIT · v4.2.1</div>
+        </div>
+      </div>
+      <div id="status-bar">
+        <div id="status-dot"></div>
+        <div id="status-label">ONLINE</div>
+      </div>
+    </div>
+
+    <div id="messages">
+      <!-- messages injected here -->
+    </div>
+
+    <div class="msg-row" id="typing-row">
+      <div class="avatar bot">⬡</div>
+      <div class="bubble bot">
+        <div class="typing-dots">
+          <span></span><span></span><span></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="input-area">
+      <div id="input-wrap">
+        <textarea id="user-input" rows="1" placeholder="Enter command..."></textarea>
+      </div>
+      <button id="send-btn" title="Send">&#9654;</button>
+    </div>
+
+    <div id="footer">NEXUS · ENCRYPTED CHANNEL · ANTHROPIC CORE</div>
+
+  </div>
+</div>
+
+<script>
+  /* ── ANIMATED GRID BG ── */
+  (function () {
+    const canvas = document.getElementById('bg-canvas');
+    const ctx = canvas.getContext('2d');
+    let w, h, offset = 0;
+
+    function resize() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function draw() {
+      ctx.clearRect(0, 0, w, h);
+      const size = 40;
+      offset = (offset + 0.12) % size;
+      ctx.strokeStyle = 'rgba(0,240,255,0.035)';
+      ctx.lineWidth = 1;
+
+      for (let x = -size + offset; x < w + size; x += size) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      for (let y = -size + offset; y < h + size; y += size) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+      requestAnimationFrame(draw);
+    }
+    draw();
+  })();
+
+  /* ── CHAT LOGIC ── */
+  const SYSTEM = `You are NEXUS, a hyper-intelligent AI with a cyberpunk, terminal-style personality. You speak with precision, dry wit, and occasional technical flair. Use computing metaphors naturally. Be concise, sharp, and helpful. Never break character.`;
+
+  const messagesEl = document.getElementById('messages');
+  const typingRow  = document.getElementById('typing-row');
+  const inputEl    = document.getElementById('user-input');
+  const sendBtn    = document.getElementById('send-btn');
+
+  let history = [];
+  let loading = false;
+
+  // seed first message
+  addMessage('bot', 'NEXUS online. All systems nominal.\n\nI\'m your AI interface — wired, fast, and ready to execute. What\'s your query?');
+
+  function addMessage(role, text) {
+    const row = document.createElement('div');
+    row.className = `msg-row ${role}`;
+
+    const av = document.createElement('div');
+    av.className = `avatar ${role}`;
+    av.textContent = role === 'bot' ? '⬡' : 'USR';
+
+    const bubble = document.createElement('div');
+    bubble.className = `bubble ${role}`;
+    bubble.textContent = text;
+
+    row.appendChild(av);
+    row.appendChild(bubble);
+    messagesEl.appendChild(row);
+    scrollBottom();
+  }
+
+  function scrollBottom() {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function setLoading(on) {
+    loading = on;
+    sendBtn.disabled = on;
+    typingRow.classList.toggle('visible', on);
+    if (on) scrollBottom();
+  }
+
+  async function send() {
+    const text = inputEl.value.trim();
+    if (!text || loading) return;
+
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
+
+    history.push({ role: 'user', content: text });
+    addMessage('user', text);
+    setLoading(true);
+
+    try {
+      const res = await fetch('/chat', {
+        method: 'POST',
+       headers: {
+  'Content-Type': 'application/json'
+},
+body: JSON.stringify({
+  message: text
+})
+      });
+
+      const data = await res.json();
+      const reply = data.reply 
+                    || '// ERROR: null response from upstream';
+
+      history.push({ role: 'assistant', content: reply });
+      setLoading(false);
+      addMessage('bot', reply);
+
+    } catch (err) {
+      setLoading(false);
+      addMessage('bot', '// SYSTEM ERROR: connection interrupted.\n// Check your link and retry.');
+    }
+  }
+
+  sendBtn.addEventListener('click', send);
+
+  inputEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  });
+
+  inputEl.addEventListener('input', () => {
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px';
+  });
+</script>
+</body>
+</html>
